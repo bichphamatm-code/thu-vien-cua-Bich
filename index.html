@@ -106,7 +106,24 @@ footer{text-align:center;color:#95a0b7;font-size:10px;padding:22px}
  </div>
 </div>
 <div class="toast" id="toast"></div>
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+ const firebaseConfig = {
+    apiKey: "AIzaSyDcfsRH5ii9Wr_8jKDHw40smDeLxXfCNO4",
+    authDomain: "thu-vien-cua-bp.firebaseapp.com",
+    projectId: "thu-vien-cua-bp",
+    storageBucket: "thu-vien-cua-bp.firebasestorage.app",
+    messagingSenderId: "939518764133",
+    appId: "1:939518764133:web:6592509757eee62a18928c",
+    measurementId: "G-38NJRCGWFB"
+  };
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const colRef = collection(db, 'bp_library_docs');
+
 const issuers=['Cục Hàng không Việt Nam','Cảng vụ Hàng không','Chính phủ - Bộ','VATM','ACV','Cảng hàng không','VNA','Vietjet Air','Pacific Airlines','SunPQ','VietPhoenixAir','Khác'];
 const acvDepts=['AT-KSCL','KTC','KH','KTCN-MT','TC-NS','NC-CL-PTTT','PC-KTNB'];
 const airports=['Nội Bài','Tân Sơn Nhất','Đà Nẵng','Cam Ranh','Cát Bi','Cần Thơ','Liên Khương','Vinh','Phú Bài','Đồng Hới','Buôn Ma Thuột','Phù Cát','Điện Biên','Thọ Xuân','Chu Lai','Tuy Hòa','Cà Mau','Rạch Giá','Côn Đảo','Pleiku','Long Thành'];
@@ -114,11 +131,13 @@ const fields=['Sơn kẻ/Biển báo','Chướng ngại vật','Đèn hiệu/Đ�
 const types=['Báo cáo kết quả','Báo cáo vướng mắc','Triển khai thông tin','Yêu cầu thực hiện','Lấy ý kiến','Đề xuất/Kiến nghị'];
 const tasks=['Xem để biết','Xử lý chính'];
 const statuses=['Đã xem','Đã thực hiện','Đã ghi chú'];
+
 const $=id=>document.getElementById(id);
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fillSelect(id,items,placeholder){$(id).innerHTML=(placeholder?'<option value="">'+placeholder+'</option>':'')+items.map(x=>'<option>'+escapeHTML(x)+'</option>').join('');}
 fillSelect('issuer',issuers);fillSelect('field',fields);fillSelect('type',types);fillSelect('task',tasks);fillSelect('status',statuses);
 fillSelect('issuerFilter',issuers,'Tất cả đơn vị phát hành');fillSelect('fieldFilter',fields,'Tất cả lĩnh vực');
+
 function updateSubIssuer(selectedVal=''){
  const issuer=$('issuer').value,wrap=$('subIssuerWrap'),sel=$('subIssuer'),lbl=$('subIssuerLabel');
  if(issuer==='ACV'){
@@ -132,16 +151,27 @@ function updateSubIssuer(selectedVal=''){
  }
 }
 $('issuer').addEventListener('change',()=>updateSubIssuer());
-let docs=[];try{docs=JSON.parse(localStorage.getItem('bp_library_docs')||'[]');if(!Array.isArray(docs))docs=[];}catch(e){docs=[];}
-const save=()=>localStorage.setItem('bp_library_docs',JSON.stringify(docs));
+
+let docs=[];
+
+// Lắng nghe dữ liệu thời gian thực từ Firebase Firestore
+onSnapshot(colRef, (snapshot) => {
+  docs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
+  render();
+}, (error) => {
+  console.error("Lỗi đồng bộ Firebase:", error);
+  toast('Lỗi kết nối dữ liệu đám mây');
+});
+
 const todayISO=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
 function fmt(s){if(!s)return '—';const [y,m,d]=s.split('-');return `${d}-${m}-${y}`;}
 function daysLeft(s){if(!s)return null;const a=new Date(s+'T00:00:00'),b=new Date(todayISO()+'T00:00:00');return Math.round((a-b)/86400000);}
 function deadlineInfo(s){const n=daysLeft(s);if(n===null)return {cls:'',text:'—'};if(n<0)return {cls:'overdue',text:`${fmt(s)} · Quá ${Math.abs(n)} ngày`};if(n<=3)return {cls:'soon',text:n===0?`${fmt(s)} · Hôm nay`:`${fmt(s)} · Còn ${n} ngày`};return {cls:'',text:fmt(s)};}
 function statusClass(s){return s==='Đã thực hiện'?'teal':s==='Đã ghi chú'?'yellow':'gray';}
 function getFiltered(){const q=$('searchInput').value.trim().toLocaleLowerCase('vi');return docs.filter(d=>(!q||[d.number,d.issuer,d.subIssuer,d.field,d.type,d.task,d.status,d.notes].join(' ').toLocaleLowerCase('vi').includes(q))&&(!$('issuerFilter').value||d.issuer===$('issuerFilter').value)&&(!$('fieldFilter').value||d.field===$('fieldFilter').value)&&(!$('taskFilter').value||d.task===$('taskFilter').value)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));}
+
 function render(){
- const filtered=getFiltered(),today=todayISO();
+ const filtered=getFiltered();
  $('totalCount').textContent=docs.length;
  $('processingCount').textContent=docs.filter(d=>d.task==='Xử lý chính'&&d.status!=='Đã thực hiện').length;
  $('soonCount').textContent=docs.filter(d=>d.deadline&&daysLeft(d.deadline)>=0&&daysLeft(d.deadline)<=3&&d.status!=='Đã thực hiện').length;
@@ -163,19 +193,52 @@ function render(){
  ${d.notes?`<div class="notes">${escapeHTML(d.notes)}</div>`:''}
  <div class="row-actions" style="margin-top:12px"><button class="mini" onclick="editDoc('${d.id}')">Chỉnh sửa</button><button class="mini" onclick="deleteDoc('${d.id}')">Xóa văn bản</button></div></article>`;}).join(''):'<div class="empty"><strong>Chưa có văn bản phù hợp</strong>Thử thay đổi điều kiện tìm kiếm hoặc thêm văn bản mới.</div>';
 }
+
 function openModal(d){$('docForm').reset();$('docId').value=d?.id||'';$('modalTitle').textContent=d?'Chỉnh sửa văn bản':'Thêm văn bản';if(d){for(const k of ['issuer','field','number','date','type','task','deadline','status','notes'])$(k).value=d[k]||'';updateSubIssuer(d.subIssuer||'');}else{$('status').value='Đã xem';updateSubIssuer();} $('modalOverlay').classList.add('show');setTimeout(()=>$('issuer').focus(),80);}
 function closeModal(){$('modalOverlay').classList.remove('show');}
 $('addBtn').onclick=()=>openModal();$('closeModal').onclick=closeModal;$('cancelBtn').onclick=closeModal;
 $('modalOverlay').addEventListener('click',e=>{if(e.target===$('modalOverlay'))closeModal();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
-$('docForm').onsubmit=e=>{e.preventDefault();const id=$('docId').value||('bp_'+Date.now()+'_'+Math.random().toString(36).slice(2,7));const d={id};for(const k of ['issuer','field','number','date','type','task','deadline','status','notes'])d[k]=$(k).value.trim();d.subIssuer=$('subIssuerWrap').hidden?'':$('subIssuer').value.trim();const idx=docs.findIndex(x=>x.id===id);if(idx>=0)docs[idx]=d;else docs.push(d);save();render();closeModal();toast(idx>=0?'Đã cập nhật văn bản':'Đã thêm văn bản vào thư viện');};
-window.editDoc=id=>{const d=docs.find(x=>x.id===id);if(d)openModal(d);};
-window.deleteDoc=id=>{const d=docs.find(x=>x.id===id);if(!d)return;if(confirm(`Bạn có chắc muốn xóa văn bản “${d.number}”?`)){docs=docs.filter(x=>x.id!==id);save();render();toast('Đã xóa văn bản');}};
+
+$('docForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const existingId = $('docId').value;
+  const id = existingId || ('bp_' + Date.now() + '_' + Math.random().toString(36).slice(2,7));
+  const d = { id };
+  for (const k of ['issuer','field','number','date','type','task','deadline','status','notes']) {
+    d[k] = $(k).value.trim();
+  }
+  d.subIssuer = $('subIssuerWrap').hidden ? '' : $('subIssuer').value.trim();
+
+  try {
+    await setDoc(doc(db, 'bp_library_docs', id), d);
+    closeModal();
+    toast(existingId ? 'Đã cập nhật văn bản' : 'Đã thêm văn bản vào thư viện');
+  } catch (err) {
+    console.error("Lỗi lưu văn bản:", err);
+    toast('Không thể lưu dữ liệu. Kiểm tra lại cấu hình Firebase.');
+  }
+};
+
+window.editDoc = id => { const d = docs.find(x => x.id === id); if (d) openModal(d); };
+window.deleteDoc = async id => {
+  const d = docs.find(x => x.id === id);
+  if (!d) return;
+  if (confirm(`Bạn có chắc muốn xóa văn bản “${d.number}”?`)) {
+    try {
+      await deleteDoc(doc(db, 'bp_library_docs', id));
+      toast('Đã xóa văn bản');
+    } catch (err) {
+      console.error("Lỗi xóa văn bản:", err);
+      toast('Không thể xóa dữ liệu');
+    }
+  }
+};
+
 for(const id of ['searchInput','issuerFilter','fieldFilter','taskFilter'])$(id).addEventListener(id==='searchInput'?'input':'change',render);
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>t.classList.remove('show'),2300);}
 $('exportBtn').onclick=()=>{if(!docs.length){toast('Chưa có dữ liệu để xuất');return;}const headers=['Đơn vị phát hành','Ban chức năng / Cảng hàng không','Lĩnh vực','Số văn bản','Ngày văn bản','Thể loại','Nhiệm vụ','Hạn xử lý','Thao tác xử lý','Ghi chú'];const keys=['issuer','subIssuer','field','number','date','type','task','deadline','status','notes'];const csv=[headers,...docs.map(d=>keys.map(k=>d[k]||''))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Thu-vien-cua-BP.csv';a.click();URL.revokeObjectURL(url);toast('Đã xuất danh sách văn bản');};
 
-// Canvas artwork: redraw at device pixel ratio for crisp edges.
 function setupCanvas(id,w,h,draw){const c=$(id),ctx=c.getContext('2d'),ratio=Math.max(1,window.devicePixelRatio||1);c.width=w*ratio;c.height=h*ratio;c.style.width=w+'px';c.style.height=h+'px';ctx.scale(ratio,ratio);draw(ctx,w,h);}
 setupCanvas('brandCanvas',48,48,(c)=>{c.lineCap='round';c.lineJoin='round';const g=c.createLinearGradient(4,4,44,44);g.addColorStop(0,'#8ee9df');g.addColorStop(1,'#fff');c.strokeStyle=g;c.lineWidth=2.7;c.beginPath();c.moveTo(10,34);c.lineTo(10,14);c.quadraticCurveTo(10,10,14,10);c.lineTo(34,10);c.quadraticCurveTo(38,10,38,14);c.lineTo(38,34);c.stroke();c.strokeStyle='#fff';c.lineWidth=2.2;c.beginPath();c.moveTo(16,18);c.lineTo(32,18);c.moveTo(16,24);c.lineTo(32,24);c.moveTo(16,30);c.lineTo(27,30);c.stroke();c.fillStyle='#6ce0d1';c.beginPath();c.arc(34,34,4,0,Math.PI*2);c.fill();});
 
